@@ -8,11 +8,11 @@ Write-Host "1/3  Running the tests..." -ForegroundColor Cyan
 if ($LASTEXITCODE -ne 0) { Write-Host "Tests failed. Stopping." -ForegroundColor Red; exit 1 }
 
 Write-Host "2/3  Case A: evidence WITH the Git diff" -ForegroundColor Cyan
-& $python -m assistant.cli --case fixtures\rca-001-with-diff
+& $python -m assistant.cli --case fixtures\rca-001-with-diff --source mcp
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
 Write-Host "3/3  Case B: evidence WITHOUT the Git diff" -ForegroundColor Cyan
-& $python -m assistant.cli --case fixtures\rca-001-no-diff
+& $python -m assistant.cli --case fixtures\rca-001-no-diff --source mcp
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
 Write-Host ""
