@@ -1,0 +1,15 @@
+{
+  "source": "Prometheus Alertmanager",
+  "status": "firing",
+  "labels": {
+    "alertname": "ShopApiErrorBudgetFastBurn",
+    "severity": "critical",
+    "namespace": "shop",
+    "app": "api"
+  },
+  "annotations": {
+    "summary": "API error ratio is above 7.2% over both 5 minutes and 1 hour (14.4x the error budget burn rate)"
+  },
+  "startsAt": "2026-10-12T15:26:00Z",
+  "value": 0.257
+}
