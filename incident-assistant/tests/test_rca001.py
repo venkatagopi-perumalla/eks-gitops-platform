@@ -118,3 +118,18 @@ def test_wrong_timing_is_caught(monkeypatch):
     monkeypatch.setattr(graph_module, "load_bundle", early_errors)
     problems = run(WITH_DIFF)["finding"]["check_problems"]
     assert "Timing does not fit: the errors started before the rollout." in problems
+
+
+
+def test_an_unreadable_model_answer_gives_a_safe_report():
+    """Broken replies must never crash the run or produce a confident guess."""
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+    from assistant.models import ChatModel
+
+    for reply in ["Sorry, I cannot help with that.", '{"cause": "x", "confidence": "high"', '{"cause": "x"}']:
+        chat = GenericFakeChatModel(messages=iter([AIMessage(content=reply)]))
+        r = run(NO_DIFF, ChatModel(chat, "broken model"))
+        assert r["finding"]["diagnosis"] == "unknown"
+        assert r["finding"]["confidence"] == "low"
+        assert "could not be used" in r["report"]

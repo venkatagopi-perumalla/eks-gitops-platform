@@ -161,6 +161,41 @@ class RulesModel:
                 return [item["id"]], m[1]
         return None
 
+REQUIRED = ("cause", "confidence", "evidence", "uncertain", "next_checks", "recommendation")
+LISTS = ("evidence", "uncertain", "next_checks")
+
+
+def unreadable_answer(reason: str) -> dict:
+    """A safe Finding for when the model's reply cannot be used: no guess, low confidence."""
+    return {
+        "diagnosis": "unknown",
+        "cause": "The model's answer could not be read, so there is no diagnosis.",
+        "confidence": "low",
+        "claims": [],
+        "evidence": [],
+        "uncertain": [f"The model's reply could not be used: {reason}."],
+        "next_checks": ["Read the evidence yourself, or run the investigation again."],
+        "recommendation": "Investigate by hand. A human decides.",
+    }
+
+
+def parse_answer(text: str) -> dict:
+    """Read the JSON answer from the model's reply, or return a safe 'unknown' finding."""
+    try:
+        start, end = text.find("{"), text.rfind("}")
+        if start == -1 or end <= start:
+            raise ValueError("there is no JSON object in it")
+        answer = json.loads(text[start : end + 1])
+        missing = [k for k in REQUIRED if k not in answer]
+        if missing:
+            raise ValueError(f"it is missing {', '.join(missing)}")
+        wrong = [k for k in LISTS if not isinstance(answer[k], list)]
+        if wrong:
+            raise ValueError(f"{', '.join(wrong)} should be a list")
+        return answer
+    except ValueError as exc:  # json.JSONDecodeError is a kind of ValueError
+        return unreadable_answer(str(exc))
+
 
 class ChatModel:
     """Wraps any LangChain chat model (the fake one in tests, Bedrock later)."""
@@ -173,8 +208,7 @@ class ChatModel:
         text = reply.content if isinstance(reply.content, str) else "".join(
             part.get("text", "") for part in reply.content if isinstance(part, dict)
         )
-        start, end = text.find("{"), text.rfind("}")
-        return json.loads(text[start : end + 1])
+        return parse_answer(text)
 
 
 def fake_model(answer: dict) -> ChatModel:
