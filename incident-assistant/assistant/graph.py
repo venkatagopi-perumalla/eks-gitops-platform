@@ -7,6 +7,7 @@ from langgraph.graph import END, START, StateGraph
 
 from assistant.checks import check_finding
 from assistant.evidence import load_bundle
+from assistant.redact import redact
 from assistant.report import to_markdown
 from assistant.signals import summarise
 
@@ -15,6 +16,7 @@ class State(TypedDict, total=False):
     case_dir: str
     bundle: dict
     summary: dict
+    redactions: int
     finding: dict
     report: str
 
@@ -33,14 +35,16 @@ def build_graph(model, source: str = "files"):
         return {"summary": summarise(state["bundle"])}
 
     def reason(state: State) -> State:
-        return {"finding": model.analyse(state["summary"])}
+        # Redaction runs FIRST: the model only ever sees the cleaned summary.
+        clean, removed = redact(state["summary"])
+        return {"finding": model.analyse(clean), "redactions": removed}
 
     def check_claims(state: State) -> State:
         evidence_text = json.dumps(state["bundle"]) + json.dumps(state["summary"])
         return {"finding": check_finding(state["finding"], evidence_text, state["summary"])}
 
     def write_report(state: State) -> State:
-        return {"report": to_markdown(state["summary"], state["finding"], model.name)}
+        return {"report": to_markdown(state["summary"], state["finding"], model.name, state.get("redactions", 0))}
 
     g = StateGraph(State)
     for name, fn in [("load_evidence", load_evidence), ("find_signals", find_signals), ("reason", reason),
