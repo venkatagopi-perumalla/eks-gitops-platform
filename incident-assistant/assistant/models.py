@@ -7,6 +7,7 @@
 Every model returns the same shape: a Finding dictionary.
 """
 import json
+import os
 import re
 
 PROMPT = """You are an SRE investigating a production incident.
@@ -15,7 +16,9 @@ If the evidence does not show what changed, say so and list what to check next.
 Never suggest changing the cluster directly; recommend changes through Git for a human to approve.
 
 Every item in evidence_items has an id (A1, M1, E1, L1, D1, P1, V1).
-Each claim you make must cite the ids of the items that support it.
+Each claim you make must cite the ids of the items that support it, one id per entry (write "L1", "L2", never "L1-L8").
+Be concise: at most 4 claims, and at most 4 items in each of evidence, uncertain and next_checks.
+Keep each string to one short sentence.
 
 Reply with JSON only, with these keys:
 diagnosis (one of: config_change, bad_rollout, crash_loop, image_pull, oom, dependency_down, unknown),
@@ -161,6 +164,7 @@ class RulesModel:
                 return [item["id"]], m[1]
         return None
 
+
 REQUIRED = ("cause", "confidence", "evidence", "uncertain", "next_checks", "recommendation")
 LISTS = ("evidence", "uncertain", "next_checks")
 
@@ -208,6 +212,11 @@ class ChatModel:
         text = reply.content if isinstance(reply.content, str) else "".join(
             part.get("text", "") for part in reply.content if isinstance(part, dict)
         )
+        # Debugging option: set ASSISTANT_SAVE_RAW=1 to save the raw reply and see exactly what the model sent back.
+        if os.environ.get("ASSISTANT_SAVE_RAW") == "1":
+            os.makedirs("reports", exist_ok=True)
+            with open("reports/last-model-reply.txt", "w", encoding="utf-8") as f:
+                f.write(text)
         return parse_answer(text)
 
 
@@ -217,3 +226,23 @@ def fake_model(answer: dict) -> ChatModel:
     from langchain_core.messages import AIMessage
 
     return ChatModel(GenericFakeChatModel(messages=iter([AIMessage(content=json.dumps(answer))])), "fake model (tests)")
+
+
+def bedrock_model() -> ChatModel:
+    """Claude on Amazon Bedrock. Needs AWS credentials and model access (Day 8).
+
+    The model id comes from the BEDROCK_MODEL_ID environment variable, for example an
+    EU inference profile id shown by:  aws bedrock list-inference-profiles --region eu-north-1
+    """
+    from langchain_aws import ChatBedrockConverse
+
+    model_id = os.environ.get("BEDROCK_MODEL_ID")
+    if not model_id:
+        raise SystemExit("Set BEDROCK_MODEL_ID first (see Day 8).")
+    chat = ChatBedrockConverse(
+        model=model_id,
+        region_name=os.environ.get("AWS_REGION", "eu-north-1"),
+        temperature=0,      # the same evidence should give the same answer
+        max_tokens=2000,    # enough for a full answer, and still caps the cost of one call
+    )
+    return ChatModel(chat, f"Claude on Amazon Bedrock ({model_id})")
