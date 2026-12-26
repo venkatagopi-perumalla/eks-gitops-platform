@@ -71,8 +71,8 @@ def evidence_items(bundle: dict, change: dict | None) -> list[dict]:
         {"id": f"{prefix}{sum(i['kind'] == kind for i in items) + 1}", "kind": kind, "text": text})
     a = bundle["alert"]
     add("A", "alert", f"Alert {a['labels']['alertname']} firing since {a['startsAt']}")
-    for key in ("error_ratio_peak", "first_5xx_seen", "p95_latency", "pod_restarts", "oom_killed_pods"):
-        if key in bundle["metrics"] or key != "oom_killed_pods":
+    for key in ("error_ratio_peak", "error_ratio_now", "first_5xx_seen", "p95_latency", "pod_restarts", "oom_killed_pods"):
+        if key in bundle["metrics"] or key not in ("oom_killed_pods", "error_ratio_now"):
             add("M", "metric", f"{key}: {bundle['metrics'].get(key, 'not collected')}")
     for e in bundle["events"]:
         add("E", "event", f"{e['time']} {e['object']} {e['reason']}: {e['message']}")
@@ -94,6 +94,7 @@ def summarise(bundle: dict) -> dict:
         "alert": bundle["alert"]["labels"]["alertname"],
         "alert_started": bundle["alert"]["startsAt"],
         "error_ratio_peak": bundle["metrics"]["error_ratio_peak"],
+        "error_ratio_now": bundle["metrics"].get("error_ratio_now"),  # only from Prometheus
         "first_5xx_seen": bundle["metrics"]["first_5xx_seen"],
         "latency": bundle["metrics"]["p95_latency"],
         "restarts": bundle["metrics"]["pod_restarts"],

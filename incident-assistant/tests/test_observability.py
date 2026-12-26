@@ -25,8 +25,9 @@ class FakeBackend(BaseHTTPRequestHandler):
             data = {"result": [{"metric": {}, "values": [[T0, "3"]]}]}
         elif "histogram_quantile" in query:
             data = {"result": [{"metric": {}, "values": [[T0, "0.12"], [T0 + 30, "0.40"]]}]}
-        else:  # error ratio
-            data = {"result": [{"metric": {}, "values": [[T0, "0"], [T0 + 30, "0.25"], [T0 + 60, "0.31"]]}]}
+        else:  # error ratio: a short blip, back to 0, then the real incident
+            data = {"result": [{"metric": {}, "values": [[T0 - 90, "0.05"], [T0 - 60, "0"], [T0, "0"],
+                                                         [T0 + 30, "0.25"], [T0 + 60, "0.31"]]}]}
         body = json.dumps({"status": "success", "data": data}).encode()
         self.send_response(200)
         self.end_headers()
@@ -49,6 +50,7 @@ def test_prometheus_metrics(backend):
     m = observability.prometheus_metrics(backend)
     assert m["source"] == "Prometheus"
     assert m["error_ratio_peak"] == 0.31
+    assert m["error_ratio_now"] == 0.31  # still failing at the end of the window
     assert m["first_5xx_seen"] == "2026-12-02T09:00:30Z"
     assert m["p95_latency"] == "max 0.400s in the last 30 minutes"
     assert m["pod_restarts"] == "3 restarts in the last 30 minutes"

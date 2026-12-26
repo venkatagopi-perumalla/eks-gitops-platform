@@ -55,3 +55,18 @@ def test_no_errors_means_no_guessed_cause(monkeypatch):
     finding = result["finding"]
     assert finding["diagnosis"] == "unknown" and finding["confidence"] == "low"
     assert finding["check_problems"] == [] 
+
+
+def test_errors_that_have_stopped_are_not_blamed_on_the_rollback(monkeypatch):
+    """After a rollback the window still holds the old errors, but the error ratio is 0 now."""
+    def bundle(folder):
+        b = load_bundle("fixtures/rca-001-with-diff")
+        b["metrics"].update(error_ratio_now=0.0)
+        b["logs"] = [line for line in b["logs"] if '" 5' not in line]
+        return b
+
+    monkeypatch.setattr(graph_module, "load_bundle", bundle)
+    result = asyncio.run(graph_module.build_graph(RulesModel()).ainvoke({"case_dir": "fixtures/rca-001-with-diff"}))
+    finding = result["finding"]
+    assert finding["diagnosis"] == "unknown" and "back to 0" in finding["cause"]
+    assert finding["check_problems"] == []    
