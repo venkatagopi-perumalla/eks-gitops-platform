@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   offline-tests:
-    name: Offline tests (Linux)
+    name: Offline tests and RCA-001 replay (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -35,6 +35,21 @@ jobs:
         run: pip install -r requirements.txt
       - name: Run the tests (fixtures and the fake model)
         run: python -m pytest -q
+      - name: Replay RCA-001 through MCP
+        run: |
+          python -m assistant.cli --case fixtures/rca-001-with-diff --source mcp
+          python -m assistant.cli --case fixtures/rca-001-no-diff --source mcp
+      - name: Score both reports against the answer key
+        run: |
+          python -m evaluation.score --report reports/rca-001-with-diff.md --scenario rca-001-with-diff --strict
+          python -m evaluation.score --report reports/rca-001-no-diff.md --scenario rca-001-no-diff --strict
+      - name: Upload the reports for reviewers
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: rca-001-reports
+          path: incident-assistant/reports/
+          retention-days: 14
 
   windows-demo:
     name: PowerShell demo (Windows)
