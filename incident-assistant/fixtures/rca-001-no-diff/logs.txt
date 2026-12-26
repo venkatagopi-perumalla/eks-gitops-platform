@@ -1,0 +1,9 @@
+# Source: Loki query {namespace="shop", app="api"} |= " 500"   (representative sample, see SOURCES.md)
+2026-10-12T15:20:11Z api-664b8f548-a1 "GET /orders HTTP/1.1" 500
+2026-10-12T15:20:12Z api-664b8f548-b2 "POST /orders HTTP/1.1" 500
+2026-10-12T15:20:12Z api-664b8f548-a1 "GET /orders HTTP/1.1" 200
+2026-10-12T15:20:13Z api-664b8f548-c3 "GET /orders HTTP/1.1" 500
+2026-10-12T15:20:13Z api-664b8f548-b2 "GET /health HTTP/1.1" 200
+2026-10-12T15:20:14Z api-664b8f548-c3 "GET /ready HTTP/1.1" 200
+2026-10-12T15:20:15Z api-664b8f548-a1 "POST /orders HTTP/1.1" 200
+2026-10-12T15:20:16Z api-664b8f548-b2 "GET /orders HTTP/1.1" 500

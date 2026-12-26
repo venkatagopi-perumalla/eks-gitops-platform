@@ -1,0 +1,16 @@
+commit 90d63c5f12640b039c4b9af3970292d82f54411a
+Date:   2026-10-12T15:02:31Z
+Subject: chore: tune api settings
+
+
+diff --git a/helm/shop/values-eks.yaml b/helm/shop/values-eks.yaml
+index 809b7a4..7f2ec9c 100644
+--- a/helm/shop/values-eks.yaml
++++ b/helm/shop/values-eks.yaml
+@@ -11,3 +11,6 @@ externalSecret:
+ monitoring:
+   serviceMonitor: true
+   sloRule: true
++
++api:
++  failureRate: "0.3"
