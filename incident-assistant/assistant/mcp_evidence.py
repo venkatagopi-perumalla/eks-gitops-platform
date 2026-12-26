@@ -9,9 +9,9 @@ from mcp.client.stdio import get_default_environment
 
 def _server_config() -> dict:
     """How to start the MCP server. The server gets a minimal environment (MCP's safe default),
-    plus only the ASSISTANT_* settings and KUBECONFIG. AWS keys and other secrets are not passed on."""
+    plus only the ASSISTANT_* settings. AWS keys, your admin KUBECONFIG and other secrets are not passed on."""
     env = get_default_environment()
-    env.update({k: v for k, v in os.environ.items() if k.startswith("ASSISTANT_") or k == "KUBECONFIG"})
+    env.update({k: v for k, v in os.environ.items() if k.startswith("ASSISTANT_")})
     return {"evidence": {"command": sys.executable, "args": ["-m", "assistant.mcp_server"], "transport": "stdio", "env": env}}
 
 

@@ -40,12 +40,33 @@ def ids(s: dict, kind: str, *words: str) -> list[str]:
 class RulesModel:
     """Offline reasoning with fixed rules. No AI model is called."""
 
+    def _no_errors(self, s: dict) -> dict | None:
+        """No 5xx in the logs and a peak error ratio of 0: there is nothing to explain, so do not guess a cause."""
+        if ids(s, "log", '" 5') or float(s.get("error_ratio_peak") or 0) > 0:
+            return None
+        return {
+            "diagnosis": "unknown",
+            "cause": "No requests failed in the evidence window, so there is no incident to explain.",
+            "confidence": "low",
+            "claims": [{"text": "The error ratio stayed at 0 and no 5xx responses were seen.",
+                        "evidence": ids(s, "metric", "error_ratio_peak", "first_5xx_seen")}],
+            "evidence": [f"Peak error ratio {s['error_ratio_peak']}; first 5xx: {s['first_5xx_seen']}.",
+                         f"Latency: {s['latency']}; restarts: {s['restarts']}."],
+            "uncertain": ["Whether the problem has already stopped, or happened before the 30-minute window."],
+            "next_checks": ["Confirm the alert is still firing, and widen the time window if it is not."],
+            "recommendation": "No action. A human decides whether to close the alert.",
+        }
+
+
     name = "offline rules (no AI model)"
 
     def analyse(self, s: dict) -> dict:
         pod_answer = self._pod_problem(s)
         if pod_answer:
             return pod_answer
+        no_errors = self._no_errors(s)
+        if no_errors:
+            return no_errors
         orders = s["routes"].get("/orders", {})
         health_ok = all(s["routes"].get(r, {}).get("errors_5xx", 0) == 0 for r in ("/health", "/ready"))
         roll = s["rollout"]

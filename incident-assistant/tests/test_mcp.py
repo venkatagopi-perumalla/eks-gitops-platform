@@ -22,6 +22,8 @@ def test_settings_reach_the_server_but_secrets_do_not(monkeypatch):
 
     monkeypatch.setenv("ASSISTANT_LIVE", "1")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "do-not-pass")
+    monkeypatch.setenv("KUBECONFIG", "C:/admin/config")
     env = _server_config()["evidence"]["env"]
     assert env["ASSISTANT_LIVE"] == "1"
     assert "AWS_SECRET_ACCESS_KEY" not in env
+    assert "KUBECONFIG" not in env  # the admin login never reaches the server
