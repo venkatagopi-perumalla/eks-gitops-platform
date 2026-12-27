@@ -26,14 +26,23 @@ async def load_bundle_via_mcp(case: str) -> dict:
     client = MultiServerMCPClient(_server_config())
     tools = {t.name: t for t in await client.get_tools()}
     call = lambda name: tools[name].ainvoke({"case": case})
+
+    async def data(name: str):
+        """Call one tool and read its JSON. If the tool failed, say which one and why, instead of a bare JSON error."""
+        text = _text(await call(name))
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            raise RuntimeError(f"The MCP tool {name} did not return evidence: {text[:300] or '(empty reply)'}") from None
+
     diff = _text(await call("get_recent_changes"))
     return {
         "case": case,
-        "alert": json.loads(_text(await call("get_alert"))),
-        "metrics": json.loads(_text(await call("get_metrics"))),
-        "events": json.loads(_text(await call("get_events"))),
-        "logs": json.loads(_text(await call("get_logs"))),
+        "alert": await data("get_alert"),
+        "metrics": await data("get_metrics"),
+        "events": await data("get_events"),
+        "logs": await data("get_logs"),
         "change_diff": diff or None,
-        "pods": json.loads(_text(await call("get_pod_status"))),
-        "previous_logs": json.loads(_text(await call("get_previous_logs"))),
+        "pods": await data("get_pod_status"),
+        "previous_logs": await data("get_previous_logs"),
     }

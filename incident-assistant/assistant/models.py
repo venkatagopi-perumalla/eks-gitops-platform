@@ -2,7 +2,7 @@
 
 - rules:   fixed rules written in Python. Free, offline, the same answer every time.
 - fake:    a fake chat model that returns a prepared answer. Used only in tests.
-- bedrock: Claude on Amazon Bedrock.
+- bedrock: Claude on Amazon Bedrock (added on Day 8).
 
 Every model returns the same shape: a Finding dictionary.
 """
@@ -37,8 +37,16 @@ def ids(s: dict, kind: str, *words: str) -> list[str]:
             if i["kind"] == kind and (not words or any(w in i["text"] for w in words))]
 
 
+def crash_looping(pod: dict) -> bool:
+    """A crash loop even when the pod is not in back-off at this moment: it is not ready, it restarted
+    at least twice, and its last run ended with an error. A pod that is ready again has recovered."""
+    return not pod.get("ready") and int(pod.get("restarts") or 0) >= 2 and pod.get("last_terminated") == "Error"
+
+
 class RulesModel:
     """Offline reasoning with fixed rules. No AI model is called."""
+
+    name = "offline rules (no AI model)"
 
     def _no_errors(self, s: dict) -> dict | None:
         """Nothing to explain: no errors at all, or errors that have already stopped. Do not guess a cause."""
@@ -66,9 +74,6 @@ class RulesModel:
             "recommendation": "No action. A human decides whether to close the alert.",
         }
 
-
-    name = "offline rules (no AI model)"
-
     def analyse(self, s: dict) -> dict:
         pod_answer = self._pod_problem(s)
         if pod_answer:
@@ -88,6 +93,22 @@ class RulesModel:
             f"/orders failed {orders.get('errors_5xx', 0)} of {orders.get('requests', 0)} sampled requests, on {len(orders.get('pods_with_errors', []))} different pods.",
             f"/health and /ready {'kept passing' if health_ok else 'also failed'}; latency: {s['latency']}; restarts: {s['restarts']}.",
         ]
+        # A whole deployment at 0 (for example the database) is checked before any rollout diff, because
+        # an older, unrelated diff would otherwise win.
+        down = self._scaled_to_zero(s)
+        if down:
+            event_ids, name = down
+            return {
+                "diagnosis": "dependency_down",
+                "cause": f"Deployment {name} was scaled to 0, so the service that depends on it cannot work.",
+                "confidence": "medium",
+                "claims": [{"text": f"{name} was scaled down to 0 replicas.", "evidence": event_ids},
+                           {"text": "Requests are failing.", "evidence": errors}],
+                "evidence": evidence,
+                "uncertain": [f"Who scaled {name} to 0, and why."],
+                "next_checks": [f"Check the change history for {name} (Git, Argo CD, audit logs)."],
+                "recommendation": f"Restore {name} to its normal replica count through Git. A human decides.",
+            }
         change = s["change"]
         if change and change["added_settings"]:
             settings = ", ".join(f"`{a}`" for a in change["added_settings"])
@@ -110,20 +131,6 @@ class RulesModel:
                 "uncertain": [],
                 "next_checks": ["Confirm the error ratio returns to 0 after the revert."],
                 "recommendation": f"Revert the change through Git ({undo}) so the next deploy rolls it back. A human approves the merge.",
-            }
-        down = self._scaled_to_zero(s)
-        if down:
-            event_ids, name = down
-            return {
-                "diagnosis": "dependency_down",
-                "cause": f"Deployment {name} was scaled to 0, so the service that depends on it cannot work.",
-                "confidence": "medium",
-                "claims": [{"text": f"{name} was scaled down to 0 replicas.", "evidence": event_ids},
-                           {"text": "Requests are failing.", "evidence": errors}],
-                "evidence": evidence,
-                "uncertain": [f"Who scaled {name} to 0, and why."],
-                "next_checks": [f"Check the change history for {name} (Git, Argo CD, audit logs)."],
-                "recommendation": f"Restore {name} to its normal replica count through Git. A human decides.",
             }
         if roll["new_replicaset"]:
             return {
@@ -164,6 +171,8 @@ class RulesModel:
              "A container keeps crashing at start-up", "Fix the setting that makes it crash, in Git"),
         ]:
             bad = [p for p in s.get("pods", []) if p.get(field) in values]
+            if kind == "crash_loop":  # between back-offs the pod may be running or just stopped: count the restarts too
+                bad += [p for p in s.get("pods", []) if p not in bad and crash_looping(p)]
             if not bad:
                 continue
             pod_ids = ids(s, "pod", *[f"pod={p['pod']}" for p in bad])
@@ -172,13 +181,13 @@ class RulesModel:
             image = bad[0].get("image", "")
             return {
                 "diagnosis": kind,
-                "cause": f"{why} ({bad[0][field]} on {len(bad)} pod(s), image {image})."
+                "cause": f"{why} ({bad[0][field] or 'restarting'} on {len(bad)} pod(s), image {image})."
                          + (f" Last error before the restart: {last_error}" if last_error else ""),
                 "confidence": "high" if kind != "crash_loop" or previous else "medium",
-                "claims": [{"text": f"{bad[0][field]} on {', '.join(p['pod'] for p in bad)}.", "evidence": pod_ids}]
+                "claims": [{"text": f"{bad[0][field] or 'Repeated restarts'} on {', '.join(p['pod'] for p in bad)}.", "evidence": pod_ids}]
                           + ([{"text": "The logs from before the restart show the error.", "evidence": previous}] if previous else [])
                           + ([{"text": "The change in the last rollout.", "evidence": ids(s, "diff")}] if ids(s, "diff") else []),
-                "evidence": [f"{p['pod']}: {field}={p[field]}, restarts={p.get('restarts')}" for p in bad],
+                "evidence": [f"{p['pod']}: {field}={p[field] or '-'}, last exit={p.get('last_terminated') or '-'}, restarts={p.get('restarts')}" for p in bad],
                 "uncertain": [] if previous or kind != "crash_loop" else ["The crash reason: no logs from before the restart."],
                 "next_checks": ["Compare the pod template of the new and old ReplicaSets."],
                 "recommendation": f"{fix}, so the next deploy rolls it out. A human approves the merge.",
@@ -187,11 +196,24 @@ class RulesModel:
 
     @staticmethod
     def _scaled_to_zero(s: dict):
-        """A deployment (other than the one being rolled out) scaled to 0, for example the database."""
-        for item in s["evidence_items"]:
-            m = re.search(r"deployment/(\S+) ScalingReplicaSet: Scaled down replica set \S+ to 0", item["text"])
-            if m and not any(f"deployment/{m[1]} ScalingReplicaSet: Scaled up" in i["text"] for i in s["evidence_items"]):
-                return [item["id"]], m[1]
+        """A whole deployment scaled to 0 (for example the database), and not scaled back up after that.
+        A rolling update also scales the OLD ReplicaSet to 0, but it scales up a NEW one: that is not "down".
+        If the deployment still has a running pod, it is not down either (for example the old ReplicaSet
+        kept serving while a new one failed). The newest scale-down is checked first.
+        Kubernetes writes "Scaled down replica set X from 1 to 0" (newer) or "... X to 0 from 1" (older)."""
+        items = s["evidence_items"]
+        for n in reversed(range(len(items))):
+            item = items[n]
+            m = re.search(r"deployment/(\S+) ScalingReplicaSet: Scaled down replica set (\S+) (?:from \d+ )?to 0\b", item["text"])
+            if not m:
+                continue
+            ups = [(k, re.search(r"Scaled up replica set (\S+)", i["text"])[1]) for k, i in enumerate(items)
+                   if f"deployment/{m[1]} ScalingReplicaSet: Scaled up" in i["text"]]
+            if any(rs != m[2] for _, rs in ups) or any(k > n for k, _ in ups):
+                continue  # a rollout replaced it, or it came back up
+            if any(i["kind"] == "pod" and f"pod={m[1]}-" in i["text"] and "phase=Running" in i["text"] for i in items):
+                continue  # it still has a running pod
+            return [item["id"]], m[1]
         return None
 
 
@@ -200,21 +222,14 @@ LISTS = ("evidence", "uncertain", "next_checks")
 
 
 def unreadable_answer(reason: str) -> dict:
-    """A safe Finding for when the model's reply cannot be used: no guess, low confidence."""
-    return {
-        "diagnosis": "unknown",
-        "cause": "The model's answer could not be read, so there is no diagnosis.",
-        "confidence": "low",
-        "claims": [],
-        "evidence": [],
-        "uncertain": [f"The model's reply could not be used: {reason}."],
-        "next_checks": ["Read the evidence yourself, or run the investigation again."],
-        "recommendation": "Investigate by hand. A human decides.",
-    }
+    return {"diagnosis": "unknown", "cause": "The model's answer could not be read, so there is no diagnosis.",
+            "confidence": "low", "claims": [], "evidence": [],
+            "uncertain": [f"The model's reply could not be used: {reason}."],
+            "next_checks": ["Read the evidence yourself, or run the investigation again."],
+            "recommendation": "Investigate by hand. A human decides."}
 
 
 def parse_answer(text: str) -> dict:
-    """Read the JSON answer from the model's reply, or return a safe 'unknown' finding."""
     try:
         start, end = text.find("{"), text.rfind("}")
         if start == -1 or end <= start:
@@ -227,7 +242,7 @@ def parse_answer(text: str) -> dict:
         if wrong:
             raise ValueError(f"{', '.join(wrong)} should be a list")
         return answer
-    except ValueError as exc:  # json.JSONDecodeError is a kind of ValueError
+    except ValueError as exc:
         return unreadable_answer(str(exc))
 
 
@@ -242,7 +257,7 @@ class ChatModel:
         text = reply.content if isinstance(reply.content, str) else "".join(
             part.get("text", "") for part in reply.content if isinstance(part, dict)
         )
-        # Debugging option: set ASSISTANT_SAVE_RAW=1 to save the raw reply and see exactly what the model sent back.
+        # Debugging option: set ASSISTANT_SAVE_RAW=1 to save the model's raw reply (keep it off during tests).
         if os.environ.get("ASSISTANT_SAVE_RAW") == "1":
             os.makedirs("reports", exist_ok=True)
             with open("reports/last-model-reply.txt", "w", encoding="utf-8") as f:
@@ -273,6 +288,6 @@ def bedrock_model() -> ChatModel:
         model=model_id,
         region_name=os.environ.get("AWS_REGION", "eu-north-1"),
         temperature=0,      # the same evidence should give the same answer
-        max_tokens=2000,    # enough for a full answer, and still caps the cost of one call
+        max_tokens=2000,    # caps the cost of one call; 800 cut the JSON off (Day 8)
     )
     return ChatModel(chat, f"Claude on Amazon Bedrock ({model_id})")

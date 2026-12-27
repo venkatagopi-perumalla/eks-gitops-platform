@@ -104,3 +104,52 @@ def test_uses_only_its_own_login_file(tmp_path, monkeypatch):
     live.kubectl("get", "pods")
     assert seen[0][:2] == ["kubectl", f"--kubeconfig={login}"]
     assert not any(part.startswith("--as") or part.startswith("--context") for part in seen[0])
+
+
+def test_previous_logs_only_from_pods_that_are_unhealthy_now(monkeypatch):
+    """A pod that crashed this morning but is ready again must not crowd out the pod that is crashing now."""
+    recovered = POD("frontend-74f-jj", last="Error", restarts=6)
+    recovered["status"]["containerStatuses"][0]["ready"] = True
+    pods = {"items": [recovered, POD("worker-597-dz", last="Error", restarts=4)]}
+    calls = []
+
+    def run(*args):
+        calls.append(args)
+        return "ValueError: invalid literal for int() with base 10: 'abc'\n" if args[0] == "logs" else json.dumps(pods)
+
+    monkeypatch.setattr(live, "kubectl", run)
+    assert live.get_previous_logs(live.get_pod_status()) == ["worker-597-dz: ValueError: invalid literal for int() with base 10: 'abc'"]
+    assert not any("frontend-74f-jj" in c for c in calls)
+
+
+def test_falls_back_to_current_logs_when_previous_logs_are_gone(monkeypatch):
+    """kubectl can answer "unable to retrieve container logs" for the previous container: use the current one."""
+    pods = {"items": [POD("worker-597-v9", last="Error", restarts=4)]}
+
+    def run(*args):
+        if args[0] == "logs" and "--previous" in args:
+            return "unable to retrieve container logs for containerd://8cc5a20d\n"
+        if args[0] == "logs":
+            return "ValueError: invalid literal for int() with base 10: 'abc'\n"
+        return json.dumps(pods)
+
+    monkeypatch.setattr(live, "kubectl", run)
+    assert live.get_previous_logs(live.get_pod_status()) == ["worker-597-v9: ValueError: invalid literal for int() with base 10: 'abc'"]
+
+
+def test_logs_survive_pods_that_never_started(monkeypatch):
+    """kubectl logs fails when one pod is stuck in ImagePullBackOff: keep the other pods' lines, do not crash."""
+    import subprocess
+
+    def run(*args):
+        if args[0] == "logs":
+            raise subprocess.CalledProcessError(1, "kubectl", output=LOGS,
+                                                stderr='container "api" is waiting to start: trying and failing to pull image')
+        return json.dumps(FAKE[(args[0], args[1])])
+
+    monkeypatch.setattr(live, "kubectl", run)
+    monkeypatch.setattr(live, "FALLBACKS", [])
+    monkeypatch.delenv("ASSISTANT_PROM_URL", raising=False)
+    monkeypatch.delenv("ASSISTANT_LOKI_URL", raising=False)
+    assert len(live.get_logs()) == 2
+    assert "never started" in live.FALLBACKS[0]

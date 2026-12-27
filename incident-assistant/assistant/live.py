@@ -60,7 +60,12 @@ def get_logs() -> list[str]:
 
 def kubectl_logs() -> list[str]:
     """Access-log lines in the same shape as the fixtures: time pod "METHOD /route HTTP/1.1" status."""
-    out = kubectl("logs", "-l", SELECTOR, "--prefix", "--timestamps", "--since=30m", "--tail=500", "--max-log-requests=10")
+    try:
+        out = kubectl("logs", "-l", SELECTOR, "--prefix", "--timestamps", "--since=30m", "--tail=500", "--max-log-requests=10")
+    except subprocess.CalledProcessError as exc:
+        # Some pods have no logs yet (for example stuck in ImagePullBackOff): keep what the others printed.
+        out = exc.stdout or ""
+        FALLBACKS.append("some pods had no logs yet (for example a container that never started)")
     lines = []
     for raw in out.splitlines():
         m = re.match(r"^\[pod/(?P<pod>[^/\]]+)/[^\]]+\] (?P<time>\S+) (?P<rest>.*)$", raw)
@@ -149,15 +154,27 @@ def get_pod_status() -> list[dict]:
     return status
 
 
+def _useful(out: str) -> list[str]:
+    """Log lines, without kubectl's own "unable to retrieve container logs" message."""
+    return [line for line in out.splitlines() if line.strip() and "unable to retrieve container logs" not in line]
+
+
 def get_previous_logs(pods: list[dict]) -> list[str]:
-    """The last lines a container printed before it restarted (shows why it crashed)."""
+    """The last lines a container printed before it restarted (shows why it crashed).
+    If the previous container's logs are already gone, use the current container: in a crash loop
+    it fails the same way within seconds."""
     lines = []
-    for p in [p for p in pods if p["restarts"]][:5]:
-        try:
-            out = kubectl("logs", p["pod"], "--previous", "--tail=20")
-        except subprocess.CalledProcessError:
-            continue  # no previous container yet
-        lines += [f"{p['pod']}: {line}" for line in out.splitlines() if line.strip()]
+    # Only pods that are unhealthy NOW: a pod that restarted earlier but is ready again is not the incident.
+    for p in [p for p in pods if p["restarts"] and not p["ready"]][:5]:
+        found = []
+        for args in (("logs", p["pod"], "--previous", "--tail=20"), ("logs", p["pod"], "--tail=20")):
+            try:
+                found = _useful(kubectl(*args))
+            except subprocess.CalledProcessError:
+                found = []
+            if found:
+                break
+        lines += [f"{p['pod']}: {line}" for line in found]
     return lines
 
 

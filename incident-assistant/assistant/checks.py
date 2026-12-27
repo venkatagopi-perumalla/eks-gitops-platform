@@ -24,11 +24,10 @@ NEEDS = {
                     (("log", "metric"), ERRORS, "errors in logs or metrics")],
     "image_pull": [(("pod", "event"), re.compile(r"waiting=(ImagePullBackOff|ErrImagePull)|Failed to pull|ErrImagePull"), "a pod or event showing the image pull failure")],
     "oom": [(("pod", "metric"), re.compile(r"last_terminated=OOMKilled|^oom_killed_pods: (?!none)\S"), "a pod whose last exit was OOMKilled")],
-    "crash_loop": [(("pod", "event"), re.compile(r"waiting=CrashLoopBackOff|Back-off restarting failed container"), "a pod or event showing the crash loop")],
-    "dependency_down": [("event", re.compile(r"Scaled down replica set \S+ to 0"), "a deployment scaled to 0")],
+    "crash_loop": [(("pod", "event"), re.compile(r"waiting=CrashLoopBackOff|Back-off restarting failed container|ready=False restarts=(?:[2-9]|\d{2,}) .*last_terminated=Error"), "a pod or event showing the crash loop")],
+    "dependency_down": [("event", re.compile(r"Scaled down replica set \S+ (?:from \d+ )?to 0\b"), "a deployment scaled to 0")],
     "unknown": [],
 }
-
 
 def _time(text: str):
     try:
