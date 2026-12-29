@@ -60,7 +60,7 @@ Diagnosis types: `config_change`, `bad_rollout`, `crash_loop`, `image_pull`, `oo
 
 All results come from a local kind cluster (`sre-lab`) running a small shop app (api, worker,
 frontend, postgres) with a light kube-prometheus-stack. Full tables:
-[`evaluation/results-day14.md`](evaluation/results-day14.md).
+[`evaluation/results.md`](evaluation/results-day14.md).
 
 ### Five live incident scenarios (rules model)
 
@@ -93,6 +93,13 @@ and the assistant produced a `config_change`, high-confidence report naming `FAI
 with no human starting the investigation. Sample:
 [`evaluation/alertmanager-triggered-report.md`](evaluation/alertmanager-triggered-report.md).
 In the kind lab the alert threshold is lowered to 2% so it fires within minutes; the real SLO uses 7.2%.
+
+### On Amazon EKS
+
+Scenario 1 was also run on Amazon EKS (`eu-north-1`, 2 Spot nodes, created with this repo's Terraform and
+destroyed the same day). The assistant used its own read-only login and EKS's Prometheus, and reported
+`config_change`, high confidence, naming `FAILURE_RATE: "0.3"`, with every check passing:
+[`evaluation/eks-scenario-1-report.md`](evaluation/eks-scenario-1-report.md). The run cost about $1.30.
 
 ### Claude on Amazon Bedrock
 
