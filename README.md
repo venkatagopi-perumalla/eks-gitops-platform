@@ -6,6 +6,16 @@ Three containerised microservices running on **Amazon EKS**, with infrastructure
 
 **The key idea:** CI never touches the cluster. It builds, scans and pushes images, then commits the new image tag to Git. Argo CD notices the change in Git and makes the cluster match it. Git is the single source of truth, and every deployment is a reviewable, revertible commit.
 
+## AI SRE Incident Assistant
+
+The same repo includes an **AI assistant that investigates incidents on this platform** and writes an evidence-backed report for a human to act on. It reads the cluster through a **read-only MCP server** (its own ServiceAccount token, `get`/`logs` only), checks every claim against the evidence, redacts secrets before reasoning, and can be started automatically by **Alertmanager**.
+
+- Diagnosed **5 of 5** live incident scenarios (bad config, crash loop, bad image, out of memory, database down) on kind
+- Also tested on **Amazon EKS**: the right cause, with high confidence
+- 52 tests, and CI that replays and scores a past incident on every pull request
+
+Details, results and how to run it: [incident-assistant/README.md](incident-assistant/README.md)
+
 ## Results
 
 Built, run and torn down on AWS (eu-north-1), October 2026:
