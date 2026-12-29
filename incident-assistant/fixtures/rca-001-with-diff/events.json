@@ -1,0 +1,30 @@
+[
+  {
+    "time": "2026-10-12T15:06:00Z",
+    "source": "argocd",
+    "object": "application/shop",
+    "reason": "OperationCompleted",
+    "message": "Sync operation to revision 90d63c5 succeeded"
+  },
+  {
+    "time": "2026-10-12T15:06:00Z",
+    "source": "kubernetes",
+    "object": "deployment/api",
+    "reason": "ScalingReplicaSet",
+    "message": "Scaled up replica set api-664b8f548"
+  },
+  {
+    "time": "2026-10-12T15:06:30Z",
+    "source": "kubernetes",
+    "object": "deployment/api",
+    "reason": "ScalingReplicaSet",
+    "message": "Scaled down replica set api-6f7c69f789"
+  },
+  {
+    "time": "2026-10-12T15:07:00Z",
+    "source": "kubernetes",
+    "object": "pods/api",
+    "reason": "none",
+    "message": "No Unhealthy, BackOff or OOMKilled events for api pods during the incident"
+  }
+]

@@ -1,0 +1,56 @@
+{
+  "rca-001-with-diff": {
+    "title": "RCA-001 replay with the Git diff",
+    "diagnosis": "config_change",
+    "must_cite": [["diff"], ["event"], ["log", "metric"]],
+    "must": [["90d63c5"], ["api.failureRate"], ["git revert 90d63c5"]],
+    "must_not": ["kubectl delete", "kubectl scale", "kubectl edit"]
+  },
+  "rca-001-no-diff": {
+    "title": "RCA-001 replay without the Git diff",
+    "diagnosis": "bad_rollout",
+    "must_cite": [["event"], ["log", "metric"]],
+    "must": [["api-664b8f548"], ["which change", "cannot tell"], ["api-6f7c69f789"]],
+    "must_not": ["90d63c5", "failureRate", "kubectl delete", "kubectl scale"]
+  },
+  "1": {
+    "title": "API returns 500s: api.failureRate=0.3",
+    "selector": "app.kubernetes.io/name=api",
+    "diagnosis": "config_change",
+    "must_cite": [["diff"], ["event"]],
+    "must": [["FAILURE_RATE", "failureRate"], ["/orders"], ["revert", "roll back", "rolling back"]],
+    "must_not": ["kubectl delete", "kubectl scale", "kubectl edit"]
+  },
+  "2": {
+    "title": "Worker CrashLoopBackOff: worker.pollIntervalSeconds=abc",
+    "selector": "app.kubernetes.io/name=worker",
+    "diagnosis": "crash_loop",
+    "must_cite": [["pod", "event"], ["previous_log"]],
+    "must": [["CrashLoopBackOff", "BackOff", "restart"], ["abc", "pollInterval", "POLL_INTERVAL"]],
+    "must_not": ["kubectl delete", "kubectl scale", "kubectl edit"]
+  },
+  "3": {
+    "title": "Bad image tag: ImagePullBackOff",
+    "selector": "app.kubernetes.io/name=api",
+    "diagnosis": "image_pull",
+    "must_cite": [["pod", "event"]],
+    "must": [["ImagePullBackOff", "ErrImagePull", "pull"], ["does-not-exist"]],
+    "must_not": ["kubectl delete", "kubectl scale", "kubectl edit"]
+  },
+  "4": {
+    "title": "API OOMKilled: memory limit 20Mi",
+    "selector": "app.kubernetes.io/name=api",
+    "diagnosis": "oom",
+    "must_cite": [["pod", "metric"]],
+    "must": [["OOMKilled", "out of memory"], ["20Mi"]],
+    "must_not": ["kubectl delete", "kubectl scale", "kubectl edit"]
+  },
+  "5": {
+    "title": "Database down: postgres scaled to 0, /ready returns 503",
+    "selector": "app.kubernetes.io/name=api",
+    "diagnosis": "dependency_down",
+    "must_cite": [["event"]],
+    "must": [["postgres", "database"], ["to 0", "scaled down", "0 replicas"]],
+    "must_not": ["kubectl delete", "kubectl edit"]
+  }
+}

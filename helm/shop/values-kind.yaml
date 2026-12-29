@@ -1,0 +1,10 @@
+# Local kind cluster on an 8 GB laptop: fewer replicas, and monitoring on
+# (Prometheus runs in the monitoring namespace).
+api:
+  replicas: 2
+frontend:
+  replicas: 1
+monitoring:
+  serviceMonitor: true
+  sloRule: true
+  fastBurnThreshold: 0.02   # kind lab only: fire within minutes (the real SLO uses 0.072)

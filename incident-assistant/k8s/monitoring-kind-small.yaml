@@ -1,0 +1,41 @@
+# kube-prometheus-stack for a local kind cluster on an 8 GB laptop.
+# Prometheus + Alertmanager + kube-state-metrics only. No Grafana, no node-exporter.
+grafana:
+  enabled: false
+nodeExporter:
+  enabled: false
+
+# kind does not expose these control-plane parts, so do not try to scrape them.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    retention: 6h                                  # keep only 6 hours of metrics
+    serviceMonitorSelectorNilUsesHelmValues: false # pick up the shop ServiceMonitor
+    ruleSelectorNilUsesHelmValues: false           # pick up the shop SLO rule (your alert)
+    resources:
+      requests: { cpu: 100m, memory: 400Mi }
+      limits: { memory: 1Gi }
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 20m, memory: 64Mi }
+      limits: { memory: 128Mi }
+
+prometheusOperator:
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+kube-state-metrics:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 128Mi }

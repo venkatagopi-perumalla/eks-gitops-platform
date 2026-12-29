@@ -1,0 +1,4 @@
+# Claude on Amazon Bedrock
+-r requirements.txt
+langchain-aws==1.10.0
+boto3==1.44.17
