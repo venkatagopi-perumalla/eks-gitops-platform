@@ -7,3 +7,4 @@ frontend:
 monitoring:
   serviceMonitor: true
   sloRule: true
+  fastBurnThreshold: 0.02   # kind lab only: fire within minutes (the real SLO uses 0.072)
